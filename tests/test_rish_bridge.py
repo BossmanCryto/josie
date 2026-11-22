@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "josie_rish_bash_deep_push.py"
+SCRIPT = ROOT / "python" / "josie_rish_bash_deep_push.py"
 
 
 class RishBridgeTests(unittest.TestCase):
