@@ -74,7 +74,7 @@ def record_video(video_id: str, title: str, channel: str, url: str, summary: str
         print(f"⚠️ Memory record error: {e}")
 
 def search_youtube(query: str, max_results: int = 5):
-    fc_key = os.environ.get("FIRECRAWL_API_KEY", "fc-efb38e686ec24eb1ae22d0280ca6f38f")
+    fc_key = os.environ.get("FIRECRAWL_API_KEY", "")
     videos = []
 
     # 1. Primary Engine: Firecrawl v2 Search
