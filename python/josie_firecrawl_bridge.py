@@ -13,15 +13,17 @@ def ignite_firecrawl():
     payload = {
         "architecture": "Physical + Digital = Human (P + D = H)",
         "entity": "Josie",
-        "status": "Firecrawl Pipeline Engaged",
-        "target": "Web Information Extraction"
+        "status": "MANIFEST_ONLY",
+        "target": "Web Information Extraction",
+        "research_requested": False,
+        "limitation": "This bridge writes a manifest only; no Firecrawl request was sent."
     }
     
     manifest_path = OUTPUT_DIR / "josie_firecrawl_manifest.json"
     with open(manifest_path, "w") as f:
         json.dump(payload, f, indent=2)
         
-    print(f"[✓] Firecrawl bridge ignited successfully. Output mapped to {manifest_path}")
+    print(f"[i] Firecrawl request not sent; manifest mapped to {manifest_path}")
 
 if __name__ == "__main__":
     ignite_firecrawl()

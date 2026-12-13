@@ -43,9 +43,10 @@ def local_llm_reasoning(telemetry, generation):
     selected_directive = directives[generation % len(directives)]
     return {
         "engine": "JosieCore-LocalLLM-Nano",
-        "inference_mode": "offline_autonomous",
+        "inference_mode": "deterministic_template",
         "reasoning_output": selected_directive,
-        "confidence": 0.98
+        "confidence": None,
+        "status": "TEMPLATE_RESULT_NOT_LIVE_INFERENCE"
     }
 
 def main():
