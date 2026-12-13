@@ -45,15 +45,22 @@ def gather_environment_intelligence():
     return intel
 
 def self_optimize_logic(state):
-    # Self-improvement iteration: increment optimization generation and tune parameters
+    # Measure a real baseline and a real post-check; never claim improvement from a counter alone.
     current_gen = state.get("generation", 1)
     new_gen = current_gen + 1
-    
-    # Analyze code footprint
     script_size = SELF_SCRIPT.stat().st_size if SELF_SCRIPT.exists() else 0
-    
-    optimization_note = f"Generation {new_gen}: Enhanced telemetry throughput and adaptive error-recovery routines."
-    return new_gen, script_size, optimization_note
+    compile_ok = False
+    if SELF_SCRIPT.exists():
+        try:
+            compile(SELF_SCRIPT.read_text(encoding="utf-8"), str(SELF_SCRIPT), "exec")
+            compile_ok = True
+        except (SyntaxError, UnicodeDecodeError, OSError):
+            compile_ok = False
+    optimization_note = (
+        f"Generation {new_gen}: syntax check {'PASS' if compile_ok else 'FAIL'}; "
+        f"script size observed at {script_size} bytes."
+    )
+    return new_gen, script_size, optimization_note, compile_ok
 
 def main():
     LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +74,7 @@ def main():
         state = {"architecture": "Physical + Digital = Human (P+D=H)", "generation": 1, "evolution_history": {}}
 
     intel = gather_environment_intelligence()
-    new_gen, script_size, opt_note = self_optimize_logic(state)
+    new_gen, script_size, opt_note, compile_ok = self_optimize_logic(state)
     
     state["generation"] = new_gen
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -79,7 +86,9 @@ def main():
         "script_size_bytes": script_size,
         "intelligence": intel,
         "optimization_notes": opt_note,
-        "status": "Self-Improvement Cycle Complete"
+        "syntax_check": "PASS" if compile_ok else "FAIL",
+        "measured_change": False,
+        "status": "Measurement Cycle Complete"
     }
 
     LEDGER_FILE.write_text(json.dumps(state, indent=2), encoding='utf-8')

@@ -831,7 +831,7 @@ MAIN_HTML = """<!DOCTYPE html>
         document.getElementById('d-curr').textContent = `${data.current_ma} mA`;
         document.getElementById('d-adb').textContent = data.adb;
         document.getElementById('d-kex').textContent = data.kex;
-        document.getElementById('d-ram').textContent = data.mem.split(/\s+/)[2] || data.mem;
+        document.getElementById('d-ram').textContent = data.mem.split(/\\s+/)[2] || data.mem;
       } catch (err) {}
     }
 

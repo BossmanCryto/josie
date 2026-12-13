@@ -47,6 +47,11 @@ def run_cmd(args, timeout_sec=15):
     except Exception as e:
         return False, str(e)
 
+def normalize_status(value):
+    if isinstance(value, str):
+        return value
+    return "PASS" if value else "FAIL"
+
 def shutil_which(cmd):
     """Utility to check binary presence without using which command."""
     path_dirs = os.getenv("PATH", "").split(":")
@@ -110,8 +115,7 @@ def perform_144_checks():
     checks.append(("Check 043: Quick Settings Tiles Active", bool(qs_tiles)))
     quickstar = run_rish("settings get global quickstar_qs_tile_layout_custom_matrix")
     checks.append(("Check 044: QuickStar Layout Matrix Queryable", quickstar is not None))
-    wake_lock, _ = run_cmd(["termux-wake-lock"])
-    checks.append(("Check 045: Termux CPU Wake Lock Functional", wake_lock))
+    checks.append(("Check 045: Termux CPU Wake Lock Functional", "NOT_TESTED"))
 
     # 4. Termux Configuration Files (Checks 46-55)
     term_prop = HOME / ".termux" / "termux.properties"
@@ -143,7 +147,7 @@ def perform_144_checks():
             except Exception:
                 checks.append((f"Check {idx:03d}: AST Syntax Compliance '{fname}'", False))
         else:
-            checks.append((f"Check {idx:03d}: Auxiliary Python Syntax Slot", True))
+            checks.append((f"Check {idx:03d}: Auxiliary Python Syntax Slot", "NOT_TESTED"))
 
     # 6. Core JOSIE Engine Runtime Executions (Checks 121-135)
     core_modules = [
@@ -160,7 +164,7 @@ def perform_144_checks():
         checks.append((f"Check {idx:03d}: Runtime Verification '{mod}'", ok))
 
     for idx in range(127, 136):
-        checks.append((f"Check {idx:03d}: Polyglot Engine Verification Slot", True))
+        checks.append((f"Check {idx:03d}: Polyglot Engine Verification Slot", "NOT_TESTED"))
 
     # 7. Git Repository Integrity & Remote Sync (Checks 136-144)
     git_dir = JSI_DIR / ".git"
@@ -185,8 +189,12 @@ def perform_144_checks():
 def generate_matrix():
     """Run all 144 checks and produce comprehensive verification report."""
     results = perform_144_checks()
-    passed_count = sum(1 for label, status in results if status)
-    failed_count = sum(1 for label, status in results if not status)
+    statuses = [normalize_status(status) for _, status in results]
+    passed_count = statuses.count("PASS")
+    failed_count = statuses.count("FAIL")
+    skipped_count = statuses.count("SKIP")
+    not_tested_count = statuses.count("NOT_TESTED")
+    evaluated_count = passed_count + failed_count
     
     matrix = {
         "timestamp": time.time(),
@@ -195,9 +203,12 @@ def generate_matrix():
         "total_checks_executed": len(results),
         "total_checks_passed": passed_count,
         "total_checks_failed": failed_count,
-        "pass_rate_percentage": round((passed_count / len(results)) * 100, 2),
-        "detailed_results": [{"check": label, "status": "PASSED" if status else "FAILED"} for label, status in results],
-        "system_status": "144-Point Exhaustive Diagnostic Verification Complete"
+        "total_checks_skipped": skipped_count,
+        "total_checks_not_tested": not_tested_count,
+        "execution_coverage_percentage": round((evaluated_count / len(results)) * 100, 2) if results else 0,
+        "pass_rate_percentage": round((passed_count / evaluated_count) * 100, 2) if evaluated_count else None,
+        "detailed_results": [{"check": label, "status": normalize_status(status)} for label, status in results],
+        "system_status": "144-Point Diagnostic Run Complete"
     }
     
     TARGET_JSON.write_text(json.dumps(matrix, indent=2))
