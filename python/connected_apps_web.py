@@ -62,7 +62,9 @@ def get_app_statuses() -> list[dict[str, object]]:
             "id": item["id"],
             "name": item["name"],
             "status": "configured" if configured else "setup_needed",
-            "label": "Configured" if configured else "Setup needed",
+            "label": "Configured - auth unverified" if configured else "Setup needed",
+            "authentication": "not_verified",
+            "configuration_found": configured,
             "setup": item["setup"],
         })
     return statuses

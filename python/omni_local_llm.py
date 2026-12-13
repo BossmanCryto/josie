@@ -33,14 +33,35 @@ def get_device_telemetry():
     }
 
 def local_llm_reasoning(telemetry, generation):
-    # Autonomous local reasoning simulation/execution layer for offline code self-improvement
-    directives = [
-        "Optimize package dependency caching to reduce I/O latency.",
-        "Refactor asynchronous shell command execution for zero-blocking throughput.",
-        "Verify Gboard configurations and ensure keyboard stability parameters remain intact.",
-        "Compress JSON ledger history to maintain high read/write efficiency."
+    """Report local-model availability without presenting canned text as inference."""
+    model_candidates = (
+        CORE_ROOT / "models",
+        CORE_ROOT / "state" / "models",
+        Path(os.environ.get("JOSIE_MODEL_DIR", "")) if os.environ.get("JOSIE_MODEL_DIR") else None,
+    )
+    model_files = [
+        path
+        for candidate in model_candidates
+        if candidate is not None
+        for path in candidate.rglob("*")
+        if candidate.exists() and path.is_file()
     ]
-    selected_directive = directives[generation % len(directives)]
+    if not model_files:
+        return {
+            "engine": "JosieCore-LocalLLM-Nano",
+            "inference_mode": "not_available",
+            "reasoning_output": "No local model artifact detected; inference was not performed.",
+            "confidence": None,
+            "generation": generation,
+        }
+    return {
+        "engine": "JosieCore-LocalLLM-Nano",
+        "inference_mode": "model_detected",
+        "reasoning_output": "Local model artifact detected; no inference runtime configured.",
+        "confidence": None,
+        "model_count": len(model_files),
+        "generation": generation,
+    }
     return {
         "engine": "JosieCore-LocalLLM-Nano",
         "inference_mode": "offline_autonomous",
@@ -73,7 +94,8 @@ def main():
         "generation": state["generation"],
         "telemetry": telemetry,
         "reasoning": reasoning,
-        "status": "Local LLM Inference & Optimization Applied"
+        "status": "Inference Availability Check Complete",
+        "inference_performed": reasoning["inference_mode"] not in {"not_available"},
     }
 
     LEDGER_FILE.write_text(json.dumps(state, indent=2), encoding='utf-8')
