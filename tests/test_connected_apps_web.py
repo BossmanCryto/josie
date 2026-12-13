@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.request import urlopen
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import connected_apps_web as app
 from http.server import ThreadingHTTPServer
 
@@ -31,8 +31,8 @@ class DashboardTests(unittest.TestCase):
             with urlopen(base + "/api/apps") as response:
                 apps = json.load(response)
             self.assertTrue(health["ok"])
-            self.assertEqual(9, apps["total"])
-            self.assertEqual(9, len(apps["apps"]))
+            self.assertEqual(10, apps["total"])
+            self.assertEqual(10, len(apps["apps"]))
         finally:
             server.shutdown()
             server.server_close()

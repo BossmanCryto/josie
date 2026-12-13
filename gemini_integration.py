@@ -15,9 +15,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
+
+
+from python.josie_config import load_env_file
+from josie_runtime import NoRedirect
 
 
 class GeminiError(RuntimeError):
@@ -34,8 +39,11 @@ def request_reply(prompt: str) -> str:
 
     model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash").strip()
     location = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1").strip()
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", location):
+        raise GeminiError("Invalid Google Cloud location")
+    host = "aiplatform.googleapis.com" if location == "global" else f"{location}-aiplatform.googleapis.com"
     url = (
-        f"https://{location}-aiplatform.googleapis.com/v1/projects/{project}"
+        f"https://{host}/v1/projects/{project}"
         f"/locations/{location}/publishers/google/models/{model}:generateContent"
     )
     payload = {
@@ -54,13 +62,12 @@ def request_reply(prompt: str) -> str:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=60) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "replace")[:300]
-        raise GeminiError(f"Gemini HTTP {exc.code}: {detail}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise GeminiError(f"Gemini request failed: {exc}") from exc
+        raise GeminiError(f"Gemini HTTP {exc.code}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise GeminiError("Gemini connection or response failed") from exc
 
     try:
         reply = result["candidates"][0]["content"]["parts"][0]["text"]
@@ -90,6 +97,7 @@ def repl() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = sys.argv[1:] if argv is None else argv
     if not args:
         return repl()

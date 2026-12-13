@@ -6,8 +6,8 @@ import argparse
 import json
 import os
 import pty
-import re
-import shlex
+import math
+import tempfile
 import shutil
 import sqlite3
 import subprocess
@@ -16,13 +16,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from python.josie_config import load_env_file, local_status
+
+ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
 DB_PATH = Path(os.environ.get("JOSIE_DB", str(HOME / "hummie/core/josie_memory.db")))
-CONFIG_FILE = Path(os.environ.get("JOSIE_CONFIG", str(HOME / ".config/josie-connected-apps/config.env")))
 STATE_FILE = Path(os.environ.get("JOSIE_PROVIDER_STATE", str(HOME / ".cache/josie/provider-state.json")))
 LOCAL_CHAT = os.environ.get("JOSIE_LOCAL_CHAT", "http://127.0.0.1:8080/chat")
 OLLAMA_CHAT = os.environ.get("OLLAMA_CHAT_URL", "http://127.0.0.1:11434/api/chat")
@@ -35,23 +36,9 @@ class ProviderError(RuntimeError):
         self.retry_after = retry_after
 
 
-def load_env_file(path: Path = CONFIG_FILE) -> None:
-    """Load simple KEY=VALUE entries without executing the file as shell code."""
-    if not path.is_file():
-        return
-    for raw in path.read_text(errors="replace").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or key in os.environ:
-            continue
-        try:
-            parsed = shlex.split(value, comments=True)
-            os.environ[key] = parsed[0] if parsed else ""
-        except ValueError:
-            continue
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def request(url: str, payload: dict | None = None, headers: dict | None = None, timeout: int = 20) -> bytes:
@@ -61,17 +48,20 @@ def request(url: str, payload: dict | None = None, headers: dict | None = None, 
         merged.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, data=data, headers=merged)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            return response.read()
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as response:
+            content = response.read(4_000_001)
+            if len(content) > 4_000_000:
+                raise ProviderError("response exceeds 4 MB")
+            return content
     except urllib.error.HTTPError as exc:
-        retry = exc.headers.get("Retry-After", "0")
+        retry = (exc.headers or {}).get("Retry-After", "0")
         try:
             retry_after = max(0, int(float(retry)))
-        except ValueError:
+        except (ValueError, OverflowError):
             retry_after = 0
         raise ProviderError(f"HTTP {exc.code}", retry_after) from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ProviderError(str(exc)) from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise ProviderError("connection failed") from exc
 
 
 def json_request(url: str, payload: dict, headers: dict | None = None, timeout: int = 20) -> dict:
@@ -88,19 +78,28 @@ def _read_state() -> dict:
     try:
         value = json.loads(STATE_FILE.read_text())
         return value if isinstance(value, dict) else {}
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
 
 
 def _write_state(value: dict) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(value, indent=2, sort_keys=True))
-    STATE_FILE.chmod(0o600)
+    with tempfile.NamedTemporaryFile("w", dir=STATE_FILE.parent, delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            json.dump(value, out, indent=2, sort_keys=True)
+            out.close()
+            os.replace(tmp, STATE_FILE)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def circuit_open(name: str) -> int:
     item = _read_state().get(name, {})
-    return max(0, int(item.get("open_until", 0) - time.time()))
+    try:
+        return max(0, math.ceil(float(item.get("open_until", 0)) - time.time()))
+    except (ValueError, OverflowError, TypeError, AttributeError):
+        return 0
 
 
 def record_success(name: str) -> None:
@@ -112,12 +111,15 @@ def record_success(name: str) -> None:
 def record_failure(name: str, error: Exception) -> None:
     state = _read_state()
     old = state.get(name, {})
-    failures = int(old.get("failures", 0)) + 1
+    try:
+        failures = max(1, int(old.get("failures", 0)) + 1)
+    except (ValueError, OverflowError, TypeError, AttributeError):
+        failures = 1
     requested = int(getattr(error, "retry_after", 0) or 0)
     cooldown = requested or min(300, 2 ** min(failures, 8))
     state[name] = {
         "failures": failures,
-        "open_until": int(time.time() + cooldown),
+        "open_until": time.time() + cooldown,
         "last_error": str(error)[:160],
     }
     _write_state(state)
@@ -167,8 +169,12 @@ def openrouter_provider(prompt: str, model: str) -> str:
     return reply.strip()
 
 
+def pollinations_enabled() -> bool:
+    return os.environ.get("JOSIE_ENABLE_POLLINATIONS", "0").lower() in {"1", "true", "yes"}
+
+
 def pollinations_provider(prompt: str, model: str) -> str:
-    if os.environ.get("JOSIE_ENABLE_POLLINATIONS", "1").lower() not in {"1", "true", "yes"}:
+    if not pollinations_enabled():
         raise ProviderError("Pollinations fallback is disabled")
     clean = urllib.parse.quote(prompt[:1200], safe="")
     text = request(f"https://text.pollinations.ai/{clean}", timeout=25).decode("utf-8", "replace").strip()
@@ -189,6 +195,9 @@ def ask(prompt: str, model: str = "") -> tuple[str, str]:
     order = [x.strip() for x in os.environ.get("JOSIE_PROVIDER_ORDER", DEFAULT_ORDER).split(",") if x.strip()]
     failures: list[str] = []
     for name in order:
+        if name == "pollinations" and not pollinations_enabled():
+            failures.append("pollinations: disabled")
+            continue
         provider = PROVIDERS.get(name)
         if provider is None:
             failures.append(f"{name}: unknown provider")
@@ -209,34 +218,12 @@ def ask(prompt: str, model: str = "") -> tuple[str, str]:
 
 
 def connector_status() -> dict[str, bool]:
-    def has(command: str) -> bool:
-        return shutil.which(command) is not None
-
-    def run_ok(argv: list[str]) -> bool:
-        try:
-            return subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            return False
-
-    remotes = ""
-    if has("rclone"):
-        try:
-            remotes = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True, timeout=8).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    google_token = bool(os.environ.get("GOOGLE_REFRESH_TOKEN") or os.environ.get("GOOGLE_WORKSPACE_REFRESH_TOKEN"))
-    return {
-        "GitHub": has("gh") and run_ok(["gh", "auth", "status"]),
-        "Google Drive": f"{os.environ.get('GOOGLE_RCLONE_REMOTE', 'gdrive')}:" in remotes,
-        "OneDrive": f"{os.environ.get('OUTLOOK_RCLONE_REMOTE', 'outlook')}:" in remotes,
-        "Gmail": google_token and "gmail" in os.environ.get("GOOGLE_OAUTH_SCOPES", "").lower(),
-        "Google Calendar": google_token and "calendar" in os.environ.get("GOOGLE_OAUTH_SCOPES", "").lower(),
-        "Google Cloud": bool(os.environ.get("GOOGLE_CLOUD_PROJECT")),
-        "Firecrawl": bool(os.environ.get("FIRECRAWL_API_KEY")),
-        "OpenRouter": bool(os.environ.get("OPENROUTER_API_KEY") or (HOME / ".openrouter_key").is_file()),
-        "Ollama": has("ollama"),
-        "Shizuku/rish": has("rish") or (HOME / "rish").is_file(),
-    }
+    result = local_status()
+    result["OpenRouter"] = bool(os.environ.get("OPENROUTER_API_KEY", "").strip()
+                                or (HOME / ".openrouter_key").is_file())
+    result["Ollama CLI"] = shutil.which("ollama") is not None
+    result["Shizuku/rish"] = bool(shutil.which("rish") or (HOME / "rish").is_file())
+    return result
 
 
 def print_status() -> int:
@@ -245,19 +232,34 @@ def print_status() -> int:
     print(f"  Python: {sys.version.split()[0]}")
     print(f"  Interactive terminal: {'yes' if sys.stdin.isatty() else 'no'}")
     print("  Providers:")
+    configured = connector_status()
+    order = {x.strip() for x in os.environ.get("JOSIE_PROVIDER_ORDER", DEFAULT_ORDER).split(",")}
     for name in PROVIDERS:
         wait = circuit_open(name)
-        print(f"    {name:12} {'cooldown '+str(wait)+'s' if wait else 'ready'}")
-    print("  Connectors (local authorization detected):")
-    for name, ready in connector_status().items():
+        status = f"cooldown {wait}s" if wait else "untested"
+        if name not in order or (name == "pollinations" and not pollinations_enabled()):
+            status = "disabled"
+        elif name == "openrouter" and not configured["OpenRouter"]:
+            status = "setup needed"
+        print(f"    {name:12} {status}")
+    print("  Local configuration only. Provider access has not been tested.")
+    for name, ready in configured.items():
         print(f"    {name:16} {'configured' if ready else 'setup needed'}")
     return 0
 
 
+def run_program(argv: list[str]) -> int:
+    try:
+        return subprocess.run(argv, check=False).returncode
+    except OSError:
+        print(f"Unable to run {Path(argv[0]).name}. Check installation and permissions.", file=sys.stderr)
+        return 127
+
+
 def cmd_shell(argv: list[str]) -> int:
-    shell = os.environ.get("SHELL") or shutil.which("bash") or "/system/bin/sh"
+    shell = os.environ.get("SHELL") or shutil.which("bash") or shutil.which("sh") or "/system/bin/sh"
     if argv:
-        return subprocess.run(argv).returncode
+        return run_program(argv)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("Interactive shell requires a TTY.", file=sys.stderr)
         return 2
@@ -275,6 +277,10 @@ def cmd_fix() -> int:
         name = Path(start[0]).name
         if not shutil.which(start[0]) and not Path(start[0]).is_file():
             print(f"SKIP {name}: launcher not installed")
+            continue
+        if not shutil.which("pgrep"):
+            print(f"SKIP {name}: cannot check existing service without pgrep")
+            failures += 1
             continue
         if subprocess.run(check, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             print(f"OK   {name}: already running")
@@ -360,16 +366,36 @@ def build_parser() -> argparse.ArgumentParser:
     shell_parser.add_argument("argv", nargs=argparse.REMAINDER)
     memory_parser = sub.add_parser("memory", aliases=["recall", "vault"])
     memory_parser.add_argument("query", nargs="*")
-    sub.add_parser("status", aliases=["check", "doctor", "diagnostics"])
-    sub.add_parser("fix", aliases=["repair", "heal"])
+    sub.add_parser("status", aliases=["check", "doctor", "diagnostics", "audit", "eco"])
+    sub.add_parser("fix", aliases=["repair", "heal", "tune"])
     connectors = sub.add_parser("connectors", aliases=["apps"])
     connectors.add_argument("action", choices=["status", "auth", "start"], default="status", nargs="?")
+    sub.add_parser("models", aliases=["model", "list-models"])
+    sub.add_parser("web", aliases=["gui", "cockpit"])
+    for action in ("search", "scrape"):
+        tool = sub.add_parser(action, aliases=["fc-" + action])
+        tool.add_argument("terms", nargs="+")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     load_env_file()
     parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in {"do", "run", "goal", "task", "exec"}:
+        print("Automatic execution is disabled. Use agi ask for advice or agi shell for an explicit command.", file=sys.stderr)
+        return 2
+    if argv and argv[0] == "help":
+        argv = ["--help"]
+    if argv and not argv[0].startswith("-") and argv[0] not in {
+        "ask", "q", "prompt", "repl", "chat", "shell", "sh", "bash", "memory", "recall",
+        "vault", "status", "check", "doctor", "diagnostics", "audit", "eco", "fix", "repair",
+        "heal", "tune", "connectors", "apps", "models", "model", "list-models", "web", "gui",
+        "cockpit", "search", "fc-search", "scrape", "fc-scrape"
+    }:
+        argv.insert(0, "ask")
+    if argv and argv[0] in {"-m", "--model"}:
+        argv.insert(0, "ask")
     args = parser.parse_args(argv)
     if not args.command:
         return repl(os.environ.get("JOSIE_MODEL", "")) if sys.stdin.isatty() else parser.print_help() or 0
@@ -388,13 +414,27 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_shell(args.argv)
     if command in {"memory", "recall", "vault"}:
         return memory(" ".join(args.query))
-    if command in {"status", "check", "doctor", "diagnostics"}:
+    if command in {"status", "check", "doctor", "diagnostics", "audit", "eco"}:
         return print_status()
-    if command in {"fix", "repair", "heal"}:
+    if command in {"fix", "repair", "heal", "tune"}:
         return cmd_fix()
     if command in {"connectors", "apps"}:
-        script = Path(__file__).with_name("termux_connected_apps.sh")
-        return subprocess.run(["bash", str(script), args.action]).returncode
+        script = ROOT / "scripts" / "termux_connected_apps.sh"
+        if args.action == "status":
+            return run_program([sys.executable, str(ROOT / "python" / "josie_config.py")])
+        return run_program(["bash", str(script), args.action])
+    if command in {"search", "fc-search", "scrape", "fc-scrape"}:
+        action = command.split("-")[-1]
+        if shutil.which("fc-" + action):
+            return run_program(["fc-" + action, *args.terms])
+        return run_program(["firecrawl", action, " ".join(args.terms)])
+    if command in {"web", "gui", "cockpit"}:
+        return run_program([str(HOME / "bin" / "start-agi")])
+    if command in {"models", "model", "list-models"}:
+        print("Providers:", ", ".join(PROVIDERS))
+        print("Ollama model:", os.environ.get("OLLAMA_MODEL", "qwen2.5:3b"))
+        print("OpenRouter model:", os.environ.get("JOSIE_MODEL") or "openrouter/auto")
+        return 0
     parser.error(f"unknown command: {command}")
     return 2
 

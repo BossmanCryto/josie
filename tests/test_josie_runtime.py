@@ -22,11 +22,12 @@ class RuntimeTests(unittest.TestCase):
 
     def test_env_file_is_data_not_shell(self):
         path = Path(self.tmp.name) / "config.env"
-        path.write_text("SAFE='hello world'\nBAD-KEY=value\nRUN=$(touch /tmp/never)\n")
+        path.write_text("JOSIE_MODEL='hello world'\nBAD-KEY=value\nRUN=$(touch /tmp/never)\n")
         with patch.dict(os.environ, {}, clear=True):
             runtime.load_env_file(path)
-            self.assertEqual("hello world", os.environ["SAFE"])
+            self.assertEqual("hello world", os.environ["JOSIE_MODEL"])
             self.assertNotIn("BAD-KEY", os.environ)
+            self.assertNotIn("RUN", os.environ)
 
     def test_cascade_skips_open_circuit(self):
         calls = []

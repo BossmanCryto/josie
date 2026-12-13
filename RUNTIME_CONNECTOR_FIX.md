@@ -1,53 +1,27 @@
-# Runtime and connector repair v3
+# Running JOSIE
 
-This branch replaces the two divergent `agi` implementations with one tested runtime.
+Run `bash scripts/check_workspace.sh` in a checkout with Python 3.10+ and Bash. The Codespaces configuration runs the same checks in Python 3.12. They use a temporary home directory, simulated provider responses and a loopback HTTP server. No provider keys are required. A green test run verifies the code paths exercised by those tests. It does not establish that a remote account or device is accessible.
 
-## What changed
-
-- `agi` with no arguments opens a real REPL when attached to a terminal.
-- `:paste` accepts multiline text until `:end`, so pasted scripts are not dispatched line by line.
-- `:shell` or `agi shell` opens a PTY-backed login shell; `agi shell command arg...` executes an argument vector without `shell=True`.
-- Provider routing is local-first: cockpit, Ollama, OpenRouter, then optional Pollinations.
-- Each failed provider gets a persistent exponential cooldown. HTTP `Retry-After` is honored, preventing repeated 429 storms.
-- Connector status distinguishes Drive/OneDrive authorization from Gmail/Calendar OAuth scopes.
-- Configuration parsing no longer executes `config.env` as shell code inside Python.
-- `agi fix` starts only known installed launchers and does not delete broad lock-file patterns.
-- Root `agi` and `bin/agi` now call the same implementation.
-
-## Install from this branch
+## Quick checks
 
 ```bash
-cd ~/josie
-git fetch origin
-git switch fix/runtime-connectors-v3
-python -m unittest discover -s tests -v
-chmod +x agi bin/agi
-mkdir -p ~/bin
-ln -sf "$PWD/bin/agi" ~/bin/agi
-agi status
+python3 agi status
+python3 agi connectors status
+python3 agi connectors start
 ```
 
-## Interactive use
+The last command starts the foreground dashboard on loopback. Stop it with Ctrl-C. The dashboard and CLI report configuration only. Gmail and Calendar require a token and matching entries in `GOOGLE_OAUTH_SCOPES`. Quote space-separated scopes. A Drive remote alone provides no evidence of mail or calendar access.
 
-```bash
-agi
-# :paste  -> paste multiple lines, finish with :end
-# :shell  -> enter a real interactive shell
-# :status -> provider and connector status
-# :quit   -> exit
-```
+The installer reads supported entries from `~/.config/josie-connected-apps/config.env` as data. Existing environment variables take precedence. Setup no longer appends shell startup code. Older installations may still have a line sourcing this file in `~/.bashrc`. Review and remove that old installer line before using an untrusted configuration.
 
-## Provider controls
+## CLI
 
-```bash
-export JOSIE_PROVIDER_ORDER=local,ollama,openrouter,pollinations
-export OLLAMA_MODEL=qwen2.5:3b
-export JOSIE_MODEL=openrouter/auto
-export JOSIE_ENABLE_POLLINATIONS=1
-```
+Run `./agi` in an interactive terminal or use `python3 bin/agi repl`. Type `:paste` for multiline input, end with `:end`, or type `:quit`. Use `agi shell` for an interactive shell and `agi shell command arg` to run an explicit command. The legacy automatic command execution aliases are disabled.
 
-Use `JOSIE_ENABLE_POLLINATIONS=0` to disable the public keyless fallback. OpenRouter is attempted only when a key is configured. Provider failures are reported separately instead of being collapsed into a generic cascade error.
+The default provider order tries the local cockpit and Ollama first. A configured OpenRouter key enables a remote fallback. Set `JOSIE_PROVIDER_ORDER=local,ollama` to restrict requests to those two providers. Pollinations requires explicit opt-in with `JOSIE_ENABLE_POLLINATIONS=1` and sends the prompt in the URL. Service failures trigger a per-provider cooldown. The dashboard and the local chat cockpit are separate services and need distinct ports if run at the same time.
 
-## Connector controls
+## Evidence and recovery
 
-Run `agi connectors status`, then `agi connectors auth`. OAuth consent, provider billing, and account passwords remain user-controlled; software can prepare and verify local configuration but cannot lawfully approve those account actions by itself.
+The Android audit separates executed checks from unused slots and untested actions. It avoids acquiring wake locks, launching arbitrary modules or starting the CLI. Exit codes 0, 1 and 2 mean complete success, at least one failure, and incomplete coverage respectively. The two telemetry helpers preserve unreadable history and distinguish rule output from actual inference. Run the helpers sequentially because they use the same ledger.
+
+See [Connected apps](CONNECTED_APPS_TERMUX.md) for the Termux and iSH entry points.
