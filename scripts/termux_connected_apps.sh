@@ -6,7 +6,7 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/josie-connected-apps"
 CONFIG_FILE="$CONFIG_DIR/config.env"
 REPO_DIR="${JOSIE_REPO_DIR:-$HOME/josie}"
 REPO_URL="https://github.com/BossmanCryto/josie.git"
-DASHBOARD="$REPO_DIR/connected_apps_web.py"
+DASHBOARD="$REPO_DIR/python/connected_apps_web.py"
 MODE="${1:-setup}"
 
 say() { printf '%s\n' "$*"; }

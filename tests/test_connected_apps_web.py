@@ -8,6 +8,7 @@ from urllib.request import urlopen
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 import connected_apps_web as app
 from http.server import ThreadingHTTPServer
 
@@ -18,6 +19,7 @@ class DashboardTests(unittest.TestCase):
             payload = json.dumps(app.get_app_statuses())
             self.assertIn('"github"', payload)
             self.assertIn('"configured"', payload)
+            self.assertIn('"verification": "configuration_only"', payload)
             self.assertNotIn("do-not-return-this", payload)
 
     def test_http_endpoints(self):

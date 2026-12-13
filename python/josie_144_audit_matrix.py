@@ -18,8 +18,10 @@ from pathlib import Path
 HOME = Path(os.getenv("HOME", "/data/data/com.termux/files/home"))
 PREFIX = Path(os.getenv("PREFIX", "/data/data/com.termux/files/usr"))
 JSI_DIR = HOME / "JOSIE_PROJECTS" / "jsi"
-AUDIT_DIR = HOME / "storage" / "shared" / "Download" / "Android_Audit"
-AUDIT_DIR.mkdir(parents=True, exist_ok=True)
+AUDIT_DIR = Path(os.getenv(
+    "JOSIE_AUDIT_OUTPUT",
+    str(HOME / "storage" / "shared" / "Download" / "Android_Audit"),
+))
 TARGET_JSON = AUDIT_DIR / "josie_144_audit_matrix.json"
 RISH_BIN = "/data/data/com.termux/files/usr/bin/rish"
 
@@ -143,7 +145,7 @@ def perform_144_checks():
             except Exception:
                 checks.append((f"Check {idx:03d}: AST Syntax Compliance '{fname}'", False))
         else:
-            checks.append((f"Check {idx:03d}: Auxiliary Python Syntax Slot", True))
+            checks.append((f"Check {idx:03d}: Auxiliary Python Syntax Slot", None))
 
     # 6. Core JOSIE Engine Runtime Executions (Checks 121-135)
     core_modules = [
@@ -160,7 +162,7 @@ def perform_144_checks():
         checks.append((f"Check {idx:03d}: Runtime Verification '{mod}'", ok))
 
     for idx in range(127, 136):
-        checks.append((f"Check {idx:03d}: Polyglot Engine Verification Slot", True))
+        checks.append((f"Check {idx:03d}: Polyglot Engine Verification Slot", None))
 
     # 7. Git Repository Integrity & Remote Sync (Checks 136-144)
     git_dir = JSI_DIR / ".git"
@@ -178,28 +180,44 @@ def perform_144_checks():
     checks.append(("Check 142: Global ~/bin/josie Symlink Valid", bin_josie.exists()))
     cli_test_ok, _ = run_cmd([str(josie_cli), "start"])
     checks.append(("Check 143: Master josie CLI Execution (Exit Code 0)", cli_test_ok))
-    checks.append(("Check 144: Total 144-Point Diagnostic Integrity Verified", True))
+    checks.append(("Check 144: Total 144-Point Diagnostic Integrity Verified", len(checks) == 144))
 
     return checks
+
+
+def status_for_result(status):
+    if status is None:
+        return "NOT_TESTED"
+    return "PASS" if status else "FAIL"
 
 def generate_matrix():
     """Run all 144 checks and produce comprehensive verification report."""
     results = perform_144_checks()
-    passed_count = sum(1 for label, status in results if status)
-    failed_count = sum(1 for label, status in results if not status)
+    detailed_results = [
+        {"check": label, "status": status_for_result(status)}
+        for label, status in results
+    ]
+    passed_count = sum(item["status"] == "PASS" for item in detailed_results)
+    failed_count = sum(item["status"] == "FAIL" for item in detailed_results)
+    not_tested_count = sum(item["status"] == "NOT_TESTED" for item in detailed_results)
+    executed_count = len(results) - not_tested_count
     
     matrix = {
         "timestamp": time.time(),
         "readable_time": time.ctime(),
         "target_device": "Samsung Galaxy A17 5G (SM-A176U, Android 16)",
-        "total_checks_executed": len(results),
+        "total_checks_executed": executed_count,
+        "total_checks_reported": len(results),
         "total_checks_passed": passed_count,
         "total_checks_failed": failed_count,
-        "pass_rate_percentage": round((passed_count / len(results)) * 100, 2),
-        "detailed_results": [{"check": label, "status": "PASSED" if status else "FAILED"} for label, status in results],
-        "system_status": "144-Point Exhaustive Diagnostic Verification Complete"
+        "total_checks_not_tested": not_tested_count,
+        "pass_rate_percentage": round((passed_count / executed_count) * 100, 2) if executed_count else 0.0,
+        "detailed_results": detailed_results,
+        "system_status": "144-Point Audit Reported",
+        "limitations": "Placeholder slots are reported as NOT_TESTED; results depend on the host environment."
     }
-    
+
+    AUDIT_DIR.mkdir(parents=True, exist_ok=True)
     TARGET_JSON.write_text(json.dumps(matrix, indent=2))
     return matrix
 

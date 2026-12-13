@@ -52,7 +52,7 @@ def self_optimize_logic(state):
     # Analyze code footprint
     script_size = SELF_SCRIPT.stat().st_size if SELF_SCRIPT.exists() else 0
     
-    optimization_note = f"Generation {new_gen}: Enhanced telemetry throughput and adaptive error-recovery routines."
+    optimization_note = f"Generation {new_gen}: telemetry cycle measured; no code modification was applied."
     return new_gen, script_size, optimization_note
 
 def main():
@@ -79,7 +79,7 @@ def main():
         "script_size_bytes": script_size,
         "intelligence": intel,
         "optimization_notes": opt_note,
-        "status": "Self-Improvement Cycle Complete"
+        "status": "MEASURED_CYCLE_NO_CODE_CHANGE"
     }
 
     LEDGER_FILE.write_text(json.dumps(state, indent=2), encoding='utf-8')

@@ -63,6 +63,7 @@ def get_app_statuses() -> list[dict[str, object]]:
             "name": item["name"],
             "status": "configured" if configured else "setup_needed",
             "label": "Configured" if configured else "Setup needed",
+            "verification": "configuration_only",
             "setup": item["setup"],
         })
     return statuses
