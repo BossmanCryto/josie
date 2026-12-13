@@ -48,6 +48,7 @@ APP_DEFS: tuple[dict[str, object], ...] = (
     {"id": "academic", "name": "Academic", "check": lambda: env_present("ACADEMIC_EMAIL", "GOOGLE_WORKSPACE_DOMAIN"), "setup": "https://myaccount.google.com/"},
     {"id": "github", "name": "GitHub", "check": lambda: env_present("GH_TOKEN", "GITHUB_TOKEN"), "setup": "https://github.com/settings/installations"},
     {"id": "gcloud", "name": "Google Cloud", "check": lambda: credentials_file_present() or env_present("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"), "setup": "https://console.cloud.google.com/"},
+    {"id": "openai", "name": "OpenAI", "check": lambda: env_present("OPENAI_API_KEY"), "setup": "https://platform.openai.com/api-keys"},
     {"id": "firecrawl", "name": "Firecrawl", "check": lambda: env_present("FIRECRAWL_API_KEY"), "setup": "https://www.firecrawl.dev/app"},
     {"id": "rish", "name": "Rish", "check": rish_ready, "setup": "https://github.com/RikkaApps/Shizuku-API/tree/master/rish"},
 )

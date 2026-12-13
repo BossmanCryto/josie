@@ -6,7 +6,7 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/josie-connected-apps"
 CONFIG_FILE="$CONFIG_DIR/config.env"
 REPO_DIR="${JOSIE_REPO_DIR:-$HOME/josie}"
 REPO_URL="https://github.com/BossmanCryto/josie.git"
-DASHBOARD="$REPO_DIR/connected_apps_web.py"
+DASHBOARD="$REPO_DIR/python/connected_apps_web.py"
 MODE="${1:-setup}"
 
 say() { printf '%s\n' "$*"; }
@@ -36,7 +36,8 @@ write_config() {
 # Add values after completing the matching provider setup.
 GOOGLE_CLOUD_PROJECT=
 GOOGLE_APPLICATION_CREDENTIALS=
-FIRECRAWL_API_KEY=
+# FIRECRAWL_API_KEY=
+# OPENAI_API_KEY=
 ACADEMIC_EMAIL=
 GOOGLE_RCLONE_REMOTE=gdrive
 OUTLOOK_RCLONE_REMOTE=outlook
@@ -73,22 +74,24 @@ status() {
   [[ -f "$CONFIG_FILE" ]] && { set -a; source "$CONFIG_FILE"; set +a; }
   local google_remote="${GOOGLE_RCLONE_REMOTE:-gdrive}"
   local outlook_remote="${OUTLOOK_RCLONE_REMOTE:-outlook}"
-  local google=no outlook=no github=no cloud=no firecrawl=no academic=no
+  local google=no outlook=no github=no cloud=no openai=no firecrawl=no academic=no
   remote_exists "$google_remote" && google=yes
   remote_exists "$outlook_remote" && outlook=yes
   gh auth status >/dev/null 2>&1 && github=yes
   [[ -n "${GOOGLE_CLOUD_PROJECT:-}" ]] && cloud=yes
   [[ -n "${FIRECRAWL_API_KEY:-}" ]] && firecrawl=yes
+  [[ -n "${OPENAI_API_KEY:-}" ]] && openai=yes
   [[ -n "${ACADEMIC_EMAIL:-}" ]] && academic=yes
   cat <<EOF
 JOSIE connected-app status
   Outlook:         $outlook
   Google Drive:    $google
-  Gmail/Calendar:  $google (local Google authorization present; API access depends on granted scopes)
+  Gmail/Calendar:  separate provider approval required
   Academic:        $academic
   GitHub:          $github
   Google Cloud:    $cloud
-  Firecrawl:       $firecrawl
+  Firecrawl:       $firecrawl (configuration only)
+  OpenAI:          $openai (configuration only)
 
 No secret values were displayed.
 Config: $CONFIG_FILE

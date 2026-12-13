@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "termux_connected_apps.sh"
+SCRIPT = ROOT / "scripts" / "termux_connected_apps.sh"
 
 
 class TermuxInstallerTests(unittest.TestCase):
@@ -30,7 +30,8 @@ class TermuxInstallerTests(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertNotIn("must-not-appear", first.stdout + first.stderr)
             bashrc = (home / ".bashrc").read_text()
-            self.assertEqual(bashrc.count("josie-connected-apps/config.env"), 1)
+            self.assertEqual(sum("josie-connected-apps/config.env" in line for line in bashrc.splitlines()), 1)
+            self.assertIn("Firecrawl:       yes", first.stdout)
             config = home / ".config" / "josie-connected-apps" / "config.env"
             self.assertTrue(config.is_file())
             self.assertEqual(config.stat().st_mode & 0o777, 0o600)
