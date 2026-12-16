@@ -3,16 +3,36 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, fix/runtime-connectors-v3]
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: josie-regression-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   offline-tests:
-    runs-on: ubuntu-latest
+    name: Offline regression (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: macos-latest
+            python: "3.13"
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: bash scripts/check_workspace.sh
+          python-version: ${{ matrix.python }}
+      - name: Run isolated regression tests
+        run: bash scripts/check_workspace.sh
+      - name: Report coverage boundaries
+        run: echo "Desktop Python and mocked iOS fallback tested. Physical iPad and live accounts not tested."
