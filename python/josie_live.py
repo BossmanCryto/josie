@@ -64,9 +64,9 @@ def check(name, key):
     raise Failure("unexpected response")
 
 
-def answer(prompt, key):
+def answer(prompt, key, model=None):
     data = request(OPENAI + "responses", key, {
-        "model": MODEL, "input": prompt, "store": False,
+        "model": model or MODEL, "input": prompt, "store": False,
         "instructions": "You are Gem, the JOSIE project assistant. Be concise and accurate.",
         "max_output_tokens": 900})
     if data.get("status") != "completed" or not isinstance(data.get("output"), list):
