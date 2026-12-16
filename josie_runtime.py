@@ -12,6 +12,7 @@ except ImportError:
 import math
 import tempfile
 import shutil
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -44,14 +45,24 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(url: str, payload: dict | None = None, headers: dict | None = None, timeout: int = 20) -> bytes:
+class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or not target.hostname or target.username is not None or target.password is not None:
+            raise ProviderError("unsafe redirect refused")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def request(url: str, payload: dict | None = None, headers: dict | None = None, timeout: int = 20, *, follow_https: bool = False) -> bytes:
+    if follow_https and (payload is not None or headers):
+        raise ProviderError("redirects are restricted to unauthenticated GET requests")
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     merged = {"User-Agent": "JOSIE/3.0", **(headers or {})}
     if data is not None:
         merged.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, data=data, headers=merged)
     try:
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as response:
+        with urllib.request.build_opener(HTTPSRedirect if follow_https else NoRedirect).open(req, timeout=timeout) as response:
             content = response.read(4_000_001)
             if len(content) > 4_000_000:
                 raise ProviderError("response exceeds 4 MB")
@@ -172,6 +183,17 @@ def openrouter_provider(prompt: str, model: str) -> str:
     return reply.strip()
 
 
+def openai_provider(prompt: str, model: str) -> str:
+    from python import josie_live
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not key:
+        raise ProviderError("OPENAI_API_KEY is not configured")
+    try:
+        return josie_live.answer(prompt, key, model=model or os.environ.get("OPENAI_MODEL") or None)
+    except josie_live.Failure as exc:
+        raise ProviderError(str(exc)) from None
+
+
 def pollinations_enabled() -> bool:
     return os.environ.get("JOSIE_ENABLE_POLLINATIONS", "0").lower() in {"1", "true", "yes"}
 
@@ -190,6 +212,7 @@ PROVIDERS: dict[str, Callable[[str, str], str]] = {
     "local": local_provider,
     "ollama": ollama_provider,
     "openrouter": openrouter_provider,
+    "openai": openai_provider,
     "pollinations": pollinations_provider,
 }
 
@@ -233,6 +256,8 @@ def print_status() -> int:
     load_env_file()
     print("JOSIE 3.0 status")
     print(f"  Python: {sys.version.split()[0]}")
+    print(f"  Platform: {'iOS / a-Shell compatible client' if ios_client() else sys.platform}")
+    print("  Available tools:", ", ".join(name for name in ("python3", "curl", "ssh", "lg2", "git", "firecrawl", "node", "docker") if shutil.which(name)) or "none detected")
     print(f"  Interactive terminal: {'yes' if sys.stdin.isatty() else 'no'}")
     print("  Providers:")
     configured = connector_status()
@@ -243,6 +268,8 @@ def print_status() -> int:
         if name not in order or (name == "pollinations" and not pollinations_enabled()):
             status = "disabled"
         elif name == "openrouter" and not configured["OpenRouter"]:
+            status = "setup needed"
+        elif name == "openai" and not configured["OpenAI"]:
             status = "setup needed"
         print(f"    {name:12} {status}")
     print("  Local configuration only. Provider access has not been tested.")
@@ -302,7 +329,7 @@ def direct_fetch(url: str) -> int:
             if self.active:
                 self.parts.append(data)
 
-    raw = request(url)
+    raw = request(url, follow_https=True)
     page = Summary()
     page.feed(raw.decode("utf-8", "replace"))
     title = " ".join(" ".join(page.parts).split())[:250]
@@ -379,7 +406,7 @@ def memory(query: str) -> int:
 
 
 def repl(model: str) -> int:
-    print("JOSIE REPL 3.0 — :paste for multiline, :shell for a real shell, :status, :quit")
+    print("JOSIE REPL 3.0 — :help for commands, :paste for multiline, :quit to exit")
     while True:
         try:
             line = input("josie > ").strip()
@@ -390,6 +417,10 @@ def repl(model: str) -> int:
             continue
         if line in {":quit", ":exit", "exit", "quit"}:
             return 0
+        if line == ":help":
+            print(":status | :fetch URL | :search QUERY | :scrape URL | :memory QUERY | :models | :connectors status | :shell | :paste | :quit")
+            print("Plain text uses the configured AI providers; search/scrape may use credits.")
+            continue
         if line == ":status":
             print_status()
             continue
@@ -402,14 +433,31 @@ def repl(model: str) -> int:
             while True:
                 try:
                     value = input()
-                except EOFError:
-                    break
+                except (EOFError, KeyboardInterrupt):
+                    print("\nPaste cancelled.")
+                    return 0
                 if value == ":end":
                     break
                 block.append(value)
             line = "\n".join(block).strip()
             if not line:
                 continue
+        elif line.startswith(":"):
+            try:
+                args = shlex.split(line[1:])
+            except ValueError:
+                print("Invalid command quoting. Type :help.", file=sys.stderr)
+                continue
+            if not args or args[0] not in {"fetch", "search", "scrape", "memory", "models", "connectors"} or (args[0] == "connectors" and args[1:] not in ([], ["status"])):
+                print("Unknown session command. Type :help.", file=sys.stderr)
+                continue
+            try:
+                main(args)
+            except SystemExit:
+                pass
+            except (KeyboardInterrupt, EOFError):
+                print("\nCommand cancelled.")
+            continue
         try:
             reply, provider = ask(line, model)
             print(f"[{provider}] {reply}")

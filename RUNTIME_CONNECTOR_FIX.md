@@ -29,3 +29,7 @@ See [Connected apps](CONNECTED_APPS_TERMUX.md) for the Termux and iSH entry poin
 ## a-Shell mini
 
 Use `python3 agi status`, `python3 agi fetch https://example.com`, or `python3 agi web` from an existing checkout. Python handles iOS HTTPS requests without a native Firecrawl CLI; Linux and Termux retain the existing CLI path. Search and scrape may consume authorized credits. The `fetch` command is static HTML only. The legacy unauthenticated device-control server is disabled, not removed. `fix` performs diagnostics only. The dashboard binds to loopback. Actual iPad execution and live providers remain unverified.
+
+### Unified interactive session
+
+Run `python3 agi repl` from the checkout. The explicit `:fetch https://example.com` command makes a bounded HTTPS request without a provider key; safe HTTPS redirects are allowed only for credential-free GET requests. Type `:help` for local commands, and `:quit` to exit. Plain text is sent to the selected AI providers, not executed as code. An existing OpenAI API credential can be used by explicitly setting `JOSIE_PROVIDER_ORDER=openai` (API usage may cost money). This does not change the default provider order. Use `OPENAI_MODEL` to select a supported model. No account connection in ChatGPT is automatically transferred into the terminal.
