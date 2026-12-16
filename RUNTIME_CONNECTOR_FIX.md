@@ -33,3 +33,7 @@ Use `python3 agi status`, `python3 agi fetch https://example.com`, or `python3 a
 ### Unified interactive session
 
 Run `python3 agi repl` from the checkout. The explicit `:fetch https://example.com` command makes a bounded HTTPS request without a provider key; safe HTTPS redirects are allowed only for credential-free GET requests. Type `:help` for local commands, and `:quit` to exit. Plain text is sent to the selected AI providers, not executed as code. An existing OpenAI API credential can be used by explicitly setting `JOSIE_PROVIDER_ORDER=openai` (API usage may cost money). This does not change the default provider order. Use `OPENAI_MODEL` to select a supported model. No account connection in ChatGPT is automatically transferred into the terminal.
+
+### a-Shell prompt troubleshooting
+
+Run shell commands only at the a-Shell prompt, not at Python's `>>>` or an older URL-only prompt. A local `JOSIE/manifest.json` is an inventory, not an installed CLI. From an existing source checkout, run `python3 agi --help` to confirm the launcher exists. Python 3.13's traditional console can be selected by setting `PYTHON_BASIC_REPL=1` before starting interactive Python; JOSIE's script entry point does not require that console. No Apple account registrations or system packages are needed for JOSIE's static fetch.

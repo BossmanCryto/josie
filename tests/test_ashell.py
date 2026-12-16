@@ -48,3 +48,9 @@ class AShellTests(unittest.TestCase):
         with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}), patch.object(josie_live, "answer", return_value="response") as answer:
             self.assertEqual(app.openai_provider("question", "test-model"), "response")
             answer.assert_called_once_with("question", "test-key", model="test-model")
+
+    def test_invalid_url_does_not_make_network_request(self):
+        with patch.object(app, "request") as request, contextlib.redirect_stderr(io.StringIO()):
+            for url in ("python3 agi repl", "https://python3 agi repl", "https://example.com:bad", "https://user:pass@example.com"):
+                self.assertEqual(app.main(["fetch", url]), 1)
+            request.assert_not_called()

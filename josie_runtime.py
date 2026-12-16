@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 try:
@@ -45,11 +46,26 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def validate_https_url(url: str) -> None:
+    if not url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+        raise ProviderError("Enter an HTTPS URL, not a shell command; whitespace is not allowed.")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise ValueError("invalid HTTPS URL")
+        if port is not None and not 1 <= port <= 65535:
+            raise ValueError("invalid port")
+    except ValueError:
+        raise ProviderError("Valid HTTPS URL without embedded credentials required") from None
+
+
 class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        target = urllib.parse.urlsplit(newurl)
-        if target.scheme != "https" or not target.hostname or target.username is not None or target.password is not None:
-            raise ProviderError("unsafe redirect refused")
+        try:
+            validate_https_url(newurl)
+        except ProviderError:
+            raise ProviderError("unsafe redirect refused") from None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -74,7 +90,7 @@ def request(url: str, payload: dict | None = None, headers: dict | None = None, 
         except (ValueError, OverflowError):
             retry_after = 0
         raise ProviderError(f"HTTP {exc.code}", retry_after) from exc
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, http.client.HTTPException) as exc:
         raise ProviderError("connection failed") from exc
 
 
@@ -310,9 +326,7 @@ def cmd_fix() -> int:
 
 def direct_fetch(url: str) -> int:
     from html.parser import HTMLParser
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-        raise ProviderError("HTTPS URL without embedded credentials required")
+    validate_https_url(url)
 
     class Summary(HTMLParser):
         active = False
@@ -344,9 +358,7 @@ def firecrawl_http(action: str, target: str) -> int:
     if not key:
         raise ProviderError("FIRECRAWL_API_KEY missing; static HTTPS is available through agi fetch")
     if action == "scrape":
-        parsed = urllib.parse.urlsplit(target)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-            raise ProviderError("HTTPS URL without embedded credentials required")
+        validate_https_url(target)
         payload = {"url": target, "formats": ["markdown"]}
     else:
         payload = {"query": target, "limit": 3}
