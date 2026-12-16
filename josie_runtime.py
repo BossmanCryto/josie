@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pty
+try:
+    import pty
+except ImportError:
+    pty = None
 import math
 import tempfile
 import shutil
@@ -248,15 +251,22 @@ def print_status() -> int:
     return 0
 
 
+def ios_client() -> bool:
+    return sys.platform == 'ios' or 'a-shell' in sys.executable.lower()
+
+
 def run_program(argv: list[str]) -> int:
     try:
         return subprocess.run(argv, check=False).returncode
-    except OSError:
+    except (OSError, NotImplementedError):
         print(f"Unable to run {Path(argv[0]).name}. Check installation and permissions.", file=sys.stderr)
         return 127
 
 
 def cmd_shell(argv: list[str]) -> int:
+    if ios_client() or pty is None:
+        print('Use the a-Shell prompt directly; nested shells are unavailable.', file=sys.stderr)
+        return 2
     shell = os.environ.get("SHELL") or shutil.which("bash") or shutil.which("sh") or "/system/bin/sh"
     if argv:
         return run_program(argv)
@@ -267,31 +277,84 @@ def cmd_shell(argv: list[str]) -> int:
 
 
 def cmd_fix() -> int:
-    actions = [
-        (["sshd"], ["pgrep", "sshd"]),
-        ([str(HOME / "bin/start-agi")], ["pgrep", "-f", "web_app.py"]),
-        ([str(HOME / "bin/start-code-server")], ["pgrep", "-f", "code-server"]),
-    ]
-    failures = 0
-    for start, check in actions:
-        name = Path(start[0]).name
-        if not shutil.which(start[0]) and not Path(start[0]).is_file():
-            print(f"SKIP {name}: launcher not installed")
-            continue
-        if not shutil.which("pgrep"):
-            print(f"SKIP {name}: cannot check existing service without pgrep")
-            failures += 1
-            continue
-        if subprocess.run(check, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-            print(f"OK   {name}: already running")
-            continue
-        try:
-            subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            print(f"START {name}")
-        except OSError as exc:
-            failures += 1
-            print(f"FAIL {name}: {exc}")
-    return 1 if failures else 0
+    print("Safe diagnostics only; no system services or device settings changed.")
+    return print_status()
+
+
+def direct_fetch(url: str) -> int:
+    from html.parser import HTMLParser
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ProviderError("HTTPS URL without embedded credentials required")
+
+    class Summary(HTMLParser):
+        active = False
+        def __init__(self):
+            super().__init__()
+            self.parts = []
+        def handle_starttag(self, tag, attrs):
+            if tag == "title":
+                self.active = True
+        def handle_endtag(self, tag):
+            if tag == "title":
+                self.active = False
+        def handle_data(self, data):
+            if self.active:
+                self.parts.append(data)
+
+    raw = request(url)
+    page = Summary()
+    page.feed(raw.decode("utf-8", "replace"))
+    title = " ".join(" ".join(page.parts).split())[:250]
+    print("Title:", "".join(c for c in title if c.isprintable()) or "(no title)")
+    print("Bytes:", len(raw))
+    print("Static HTTPS only; no browser rendering or Firecrawl credits.")
+    return 0
+
+
+def firecrawl_http(action: str, target: str) -> int:
+    key = os.getenv("FIRECRAWL_API_KEY", "").strip()
+    if not key:
+        raise ProviderError("FIRECRAWL_API_KEY missing; static HTTPS is available through agi fetch")
+    if action == "scrape":
+        parsed = urllib.parse.urlsplit(target)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise ProviderError("HTTPS URL without embedded credentials required")
+        payload = {"url": target, "formats": ["markdown"]}
+    else:
+        payload = {"query": target, "limit": 3}
+    try:
+        response = json_request("https://api.firecrawl.dev/v2/" + action, payload, {"Authorization": "Bearer " + key}, timeout=45)
+    except ProviderError as exc:
+        if str(exc) in {"HTTP 402", "HTTP 429"}:
+            raise ProviderError("Firecrawl quota or rate limit; no retry attempted.") from None
+        raise
+    data = response.get("data")
+    if response.get("success") is not True or not isinstance(data, dict):
+        raise ProviderError("Firecrawl did not return successful data")
+    if action == "scrape":
+        output = data.get("markdown")
+        if not isinstance(output, str):
+            raise ProviderError("Firecrawl returned no Markdown")
+    else:
+        rows = data.get("web")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("url"), str) for row in rows):
+            raise ProviderError("Firecrawl returned invalid search results")
+        output = "\n".join(str(row.get("title", "")) + "  " + row["url"] for row in rows[:3]) or "No web matches."
+    print("".join(c for c in output.replace(key, "[hidden]") if c.isprintable() or c == "\n"))
+    return 0
+
+
+def safe_dashboard() -> int:
+    from python import connected_apps_web
+    try:
+        connected_apps_web.main()
+        return 0
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, ValueError, NotImplementedError):
+        print("Loopback dashboard unavailable on this device or port.", file=sys.stderr)
+        return 1
 
 
 def memory(query: str) -> int:
@@ -372,6 +435,8 @@ def build_parser() -> argparse.ArgumentParser:
     connectors.add_argument("action", choices=["status", "auth", "start"], default="status", nargs="?")
     sub.add_parser("models", aliases=["model", "list-models"])
     sub.add_parser("web", aliases=["gui", "cockpit"])
+    fetch_parser = sub.add_parser("fetch", help="static HTTPS retrieval")
+    fetch_parser.add_argument("url")
     for action in ("search", "scrape"):
         tool = sub.add_parser(action, aliases=["fc-" + action])
         tool.add_argument("terms", nargs="+")
@@ -391,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         "ask", "q", "prompt", "repl", "chat", "shell", "sh", "bash", "memory", "recall",
         "vault", "status", "check", "doctor", "diagnostics", "audit", "eco", "fix", "repair",
         "heal", "tune", "connectors", "apps", "models", "model", "list-models", "web", "gui",
-        "cockpit", "search", "fc-search", "scrape", "fc-scrape"
+        "cockpit", "search", "fc-search", "scrape", "fc-scrape", "fetch"
     }:
         argv.insert(0, "ask")
     if argv and argv[0] in {"-m", "--model"}:
@@ -421,15 +486,32 @@ def main(argv: list[str] | None = None) -> int:
     if command in {"connectors", "apps"}:
         script = ROOT / "scripts" / "termux_connected_apps.sh"
         if args.action == "status":
-            return run_program([sys.executable, str(ROOT / "python" / "josie_config.py")])
+            print("JOSIE local configuration only. Provider access has not been tested.")
+            for name, configured in local_status().items():
+                print(f"  {name}: {'yes' if configured else 'no'}")
+            return 0
+        if ios_client():
+            if args.action == "start":
+                return safe_dashboard()
+            print("Use official provider login pages; Termux setup is unavailable on iOS.", file=sys.stderr)
+            return 2
         return run_program(["bash", str(script), args.action])
-    if command in {"search", "fc-search", "scrape", "fc-scrape"}:
-        action = command.split("-")[-1]
-        if shutil.which("fc-" + action):
-            return run_program(["fc-" + action, *args.terms])
-        return run_program(["firecrawl", action, " ".join(args.terms)])
+    if command in {"search", "fc-search", "scrape", "fc-scrape", "fetch"}:
+        try:
+            if command == "fetch":
+                return direct_fetch(args.url)
+            action = command.split("-")[-1]
+            if not ios_client():
+                if shutil.which("fc-" + action):
+                    return run_program(["fc-" + action, *args.terms])
+                if shutil.which("firecrawl"):
+                    return run_program(["firecrawl", action, " ".join(args.terms)])
+            return firecrawl_http(action, " ".join(args.terms))
+        except (ProviderError, ValueError) as exc:
+            print(f"ERROR {exc}", file=sys.stderr)
+            return 1
     if command in {"web", "gui", "cockpit"}:
-        return run_program([str(HOME / "bin" / "start-agi")])
+        return safe_dashboard()
     if command in {"models", "model", "list-models"}:
         print("Providers:", ", ".join(PROVIDERS))
         print("Ollama model:", os.environ.get("OLLAMA_MODEL", "qwen2.5:3b"))

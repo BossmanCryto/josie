@@ -114,6 +114,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     load_env_file()
+    if HOST != '127.0.0.1':
+        raise ValueError('Dashboard must bind to loopback')
     with ThreadingHTTPServer((HOST, PORT), Handler) as server:
         print(f"Connected Apps running at http://{HOST}:{PORT}", flush=True)
         server.serve_forever()

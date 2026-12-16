@@ -25,3 +25,7 @@ The default provider order tries the local cockpit and Ollama first. A configure
 The Android audit separates executed checks from unused slots and untested actions. It avoids acquiring wake locks, launching arbitrary modules or starting the CLI. Exit codes 0, 1 and 2 mean complete success, at least one failure, and incomplete coverage respectively. The two telemetry helpers preserve unreadable history and distinguish rule output from actual inference. Run the helpers sequentially because they use the same ledger.
 
 See [Connected apps](CONNECTED_APPS_TERMUX.md) for the Termux and iSH entry points.
+
+## a-Shell mini
+
+Use `python3 agi status`, `python3 agi fetch https://example.com`, or `python3 agi web` from an existing checkout. Python handles iOS HTTPS requests without a native Firecrawl CLI; Linux and Termux retain the existing CLI path. Search and scrape may consume authorized credits. The `fetch` command is static HTML only. The legacy unauthenticated device-control server is disabled, not removed. `fix` performs diagnostics only. The dashboard binds to loopback. Actual iPad execution and live providers remain unverified.

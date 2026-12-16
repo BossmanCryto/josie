@@ -64,7 +64,7 @@ def remote_names():
         result = subprocess.run(["rclone", "listremotes"], capture_output=True,
                                 text=True, timeout=5)
         return set(result.stdout.splitlines()) if result.returncode == 0 else set()
-    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+    except (OSError, NotImplementedError, subprocess.TimeoutExpired, UnicodeError):
         return set()
 
 
