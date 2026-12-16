@@ -1,22 +1,20 @@
 #!/data/data/com.termux/files/usr/bin/env python3
-"""
-Josie Core Self-Improving Engine v2026.Evolve
-Architecture: Physical + Digital = Human (P + D = H)
-Inspects its own code, evaluates system/web telemetry, self-optimizes parameters, and syncs to GitHub.
-"""
+"""Record a diagnostic observation in the local JOSIE ledger."""
 
 import os
 import subprocess
-import json
 import hashlib
-import urllib.request
+if __package__:
+    from .josie_ledger import read_state, save_state
+else:
+    from josie_ledger import read_state, save_state
 from pathlib import Path
 import datetime
 import shutil
 
 CORE_ROOT = Path.cwd()
 LEDGER_FILE = CORE_ROOT / "kernel_state.json"
-SELF_SCRIPT = CORE_ROOT / "omni_self_improver.py"
+SELF_SCRIPT = Path(__file__).resolve()
 
 def safe_run(cmd, timeout=3):
     try:
@@ -27,44 +25,23 @@ def safe_run(cmd, timeout=3):
 
 def gather_environment_intelligence():
     intel = {}
-    intel["device_model"] = safe_run(["getprop", "ro.product.model"], timeout=2) or "SM-A176U"
+    intel["device_model"] = safe_run(["getprop", "ro.product.model"], timeout=2) or "Unknown"
     intel["termux_pkg_count"] = len(safe_run(["pkg", "list-installed"], timeout=4).splitlines())
     intel["android_pkg_count"] = len(safe_run(["pm", "list", "packages"], timeout=4).splitlines())
     
-    # Web Intelligence check for optimization patterns
-    try:
-        url = "https://httpbin.org/json"
-        req = urllib.request.Request(url, headers={'User-Agent': 'JosieCore-SelfImprover/2026'})
-        with urllib.request.urlopen(req, timeout=4) as response:
-            intel["web_status"] = "optimal"
-            intel["web_latency_test"] = "passed"
-    except Exception as e:
-        intel["web_status"] = "degraded"
-        intel["web_error"] = str(e)
-        
+    intel["web_status"] = "not tested"
     return intel
 
 def self_optimize_logic(state):
-    # Self-improvement iteration: increment optimization generation and tune parameters
-    current_gen = state.get("generation", 1)
-    new_gen = current_gen + 1
-    
-    # Analyze code footprint
-    script_size = SELF_SCRIPT.stat().st_size if SELF_SCRIPT.exists() else 0
-    
-    optimization_note = f"Generation {new_gen}: Enhanced telemetry throughput and adaptive error-recovery routines."
+    new_gen = state.get("generation", 1) + 1
+    script_size = SELF_SCRIPT.stat().st_size
+    optimization_note = "Recorded telemetry only. No change applied or benchmarked."
     return new_gen, script_size, optimization_note
 
 def main():
     LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        state = json.loads(LEDGER_FILE.read_text(encoding='utf-8')) if LEDGER_FILE.exists() else {
-            "architecture": "Physical + Digital = Human (P+D=H)",
-            "generation": 1,
-            "evolution_history": {}
-        }
-    except Exception:
-        state = {"architecture": "Physical + Digital = Human (P+D=H)", "generation": 1, "evolution_history": {}}
+    state = read_state(LEDGER_FILE)
+    state.setdefault("evolution_history", {})
 
     intel = gather_environment_intelligence()
     new_gen, script_size, opt_note = self_optimize_logic(state)
@@ -79,14 +56,15 @@ def main():
         "script_size_bytes": script_size,
         "intelligence": intel,
         "optimization_notes": opt_note,
-        "status": "Self-Improvement Cycle Complete"
+        "status": "OBSERVATION_ONLY",
+        "improvement_measured": False
     }
 
-    LEDGER_FILE.write_text(json.dumps(state, indent=2), encoding='utf-8')
+    save_state(LEDGER_FILE, state)
 
     width = shutil.get_terminal_size(fallback=(80, 24)).columns
     print("=" * width)
-    print(" [JOSIE CORE] SELF-IMPROVING AUTONOMOUS ENGINE ($P+D=H) ".center(width, "="))
+    print(" [JOSIE CORE] TELEMETRY LOG ($P+D=H) ".center(width, "="))
     print("=" * width)
     print(f" Evolution ID      : {evolution_id}")
     print(f" Current Generation: {state['generation']}")

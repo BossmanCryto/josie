@@ -1074,9 +1074,7 @@ class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
 
 def main():
-    with ThreadingTCPServer(("0.0.0.0", PORT), Handler) as httpd:
-        print(f"🚀 JOSIE OS Sovereign Platform LIVE on 0.0.0.0:{PORT}", flush=True)
-        httpd.serve_forever()
+    raise SystemExit('Legacy unauthenticated cockpit disabled pending review. Use python3 agi web.')
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

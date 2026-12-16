@@ -3,10 +3,15 @@ set -euo pipefail
 
 APP_HOME="${JOSIE_CONNECTED_APPS_HOME:-$HOME/.local/share/josie-connected-apps}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/josie-connected-apps"
-CONFIG_FILE="$CONFIG_DIR/config.env"
+CONFIG_FILE="${JOSIE_CONFIG:-$CONFIG_DIR/config.env}"
+CONFIG_DIR="$(dirname "$CONFIG_FILE")"
 REPO_DIR="${JOSIE_REPO_DIR:-$HOME/josie}"
+if [[ -z "${JOSIE_REPO_DIR:-}" && -n "${BASH_SOURCE[0]:-}" ]]; then
+  checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  if [[ -f "$checkout/python/josie_config.py" ]]; then REPO_DIR="$checkout"; fi
+fi
 REPO_URL="https://github.com/BossmanCryto/josie.git"
-DASHBOARD="$REPO_DIR/connected_apps_web.py"
+DASHBOARD="$REPO_DIR/python/connected_apps_web.py"
 MODE="${1:-setup}"
 
 say() { printf '%s\n' "$*"; }
@@ -27,29 +32,27 @@ install_packages() {
 }
 
 write_config() {
+  umask 077
   mkdir -p "$CONFIG_DIR" "$APP_HOME"
-  chmod 700 "$CONFIG_DIR" "$APP_HOME"
+  if [[ -z "${JOSIE_CONFIG:-}" ]]; then chmod 700 "$CONFIG_DIR"; fi
+  chmod 700 "$APP_HOME"
+  if [[ -L "$CONFIG_FILE" ]]; then say "Refusing a symlink for config.env"; exit 1; fi
   if [[ ! -e "$CONFIG_FILE" ]]; then
-    umask 077
     cat >"$CONFIG_FILE" <<'EOF'
 # Local only. Never commit this file or paste its contents into chat.
 # Add values after completing the matching provider setup.
 GOOGLE_CLOUD_PROJECT=
 GOOGLE_APPLICATION_CREDENTIALS=
-FIRECRAWL_API_KEY=
+# GOOGLE_REFRESH_TOKEN=
+# GOOGLE_OAUTH_SCOPES="https://www.googleapis.com/auth/calendar.readonly"
+# FIRECRAWL_API_KEY=
+# OPENAI_API_KEY=
 ACADEMIC_EMAIL=
 GOOGLE_RCLONE_REMOTE=gdrive
 OUTLOOK_RCLONE_REMOTE=outlook
 EOF
   fi
   chmod 600 "$CONFIG_FILE"
-  local source_line="[[ -f \"$CONFIG_FILE\" ]] && set -a && source \"$CONFIG_FILE\" && set +a"
-  touch "$HOME/.bashrc"
-  if ! grep -Fqx "$source_line" "$HOME/.bashrc"; then
-    printf '\n%s\n' "$source_line" >>"$HOME/.bashrc"
-  fi
-  # shellcheck disable=SC1090
-  set -a; source "$CONFIG_FILE"; set +a
 }
 
 sync_repo() {
@@ -63,36 +66,8 @@ sync_repo() {
   fi
 }
 
-remote_exists() {
-  local remote="$1"
-  [[ -n "$remote" ]] && rclone listremotes 2>/dev/null | grep -Fqx "${remote}:"
-}
-
 status() {
-  # shellcheck disable=SC1090
-  [[ -f "$CONFIG_FILE" ]] && { set -a; source "$CONFIG_FILE"; set +a; }
-  local google_remote="${GOOGLE_RCLONE_REMOTE:-gdrive}"
-  local outlook_remote="${OUTLOOK_RCLONE_REMOTE:-outlook}"
-  local google=no outlook=no github=no cloud=no firecrawl=no academic=no
-  remote_exists "$google_remote" && google=yes
-  remote_exists "$outlook_remote" && outlook=yes
-  gh auth status >/dev/null 2>&1 && github=yes
-  [[ -n "${GOOGLE_CLOUD_PROJECT:-}" ]] && cloud=yes
-  [[ -n "${FIRECRAWL_API_KEY:-}" ]] && firecrawl=yes
-  [[ -n "${ACADEMIC_EMAIL:-}" ]] && academic=yes
-  cat <<EOF
-JOSIE connected-app status
-  Outlook:         $outlook
-  Google Drive:    $google
-  Gmail/Calendar:  $google (local Google authorization present; API access depends on granted scopes)
-  Academic:        $academic
-  GitHub:          $github
-  Google Cloud:    $cloud
-  Firecrawl:       $firecrawl
-
-No secret values were displayed.
-Config: $CONFIG_FILE
-EOF
+  python3 "$REPO_DIR/python/josie_config.py"
 }
 
 setup_accounts() {
@@ -114,11 +89,9 @@ setup_accounts() {
 
 start_dashboard() {
   [[ -f "$DASHBOARD" ]] || sync_repo
-  # shellcheck disable=SC1090
-  set -a; source "$CONFIG_FILE"; set +a
-  say "Starting local dashboard at http://127.0.0.1:8080"
+  say "Starting the local dashboard"
   say "Press Ctrl-C to stop."
-  python "$DASHBOARD"
+  exec python3 "$DASHBOARD"
 }
 
 case "$MODE" in
@@ -130,7 +103,6 @@ case "$MODE" in
     status
     ;;
   status)
-    write_config
     status
     ;;
   auth)

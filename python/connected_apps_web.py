@@ -11,24 +11,14 @@ import os
 import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Callable
+if __package__:
+    from .josie_config import load_env_file, local_status
+else:
+    from josie_config import load_env_file, local_status
 from urllib.parse import urlsplit
 
 HOST = os.environ.get("CONNECTED_APPS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", os.environ.get("CONNECTED_APPS_PORT", "8080")))
-
-
-def env_present(*names: str) -> bool:
-    return any(bool(os.environ.get(name, "").strip()) for name in names)
-
-
-def credentials_file_present() -> bool:
-    value = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
-    return bool(value and Path(value).expanduser().is_file())
-
-
-def google_ready() -> bool:
-    return env_present("GOOGLE_REFRESH_TOKEN", "GOOGLE_WORKSPACE_REFRESH_TOKEN") or credentials_file_present()
 
 
 def rish_ready() -> bool:
@@ -41,23 +31,25 @@ def rish_ready() -> bool:
 
 
 APP_DEFS: tuple[dict[str, object], ...] = (
-    {"id": "outlook", "name": "Outlook", "check": lambda: env_present("MICROSOFT_REFRESH_TOKEN", "MS_REFRESH_TOKEN"), "setup": "https://myapplications.microsoft.com/"},
-    {"id": "drive", "name": "Google Drive", "check": google_ready, "setup": "https://myaccount.google.com/connections"},
-    {"id": "gmail", "name": "Gmail", "check": google_ready, "setup": "https://myaccount.google.com/connections"},
-    {"id": "calendar", "name": "Google Calendar", "check": google_ready, "setup": "https://myaccount.google.com/connections"},
-    {"id": "academic", "name": "Academic", "check": lambda: env_present("ACADEMIC_EMAIL", "GOOGLE_WORKSPACE_DOMAIN"), "setup": "https://myaccount.google.com/"},
-    {"id": "github", "name": "GitHub", "check": lambda: env_present("GH_TOKEN", "GITHUB_TOKEN"), "setup": "https://github.com/settings/installations"},
-    {"id": "gcloud", "name": "Google Cloud", "check": lambda: credentials_file_present() or env_present("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"), "setup": "https://console.cloud.google.com/"},
-    {"id": "firecrawl", "name": "Firecrawl", "check": lambda: env_present("FIRECRAWL_API_KEY"), "setup": "https://www.firecrawl.dev/app"},
-    {"id": "rish", "name": "Rish", "check": rish_ready, "setup": "https://github.com/RikkaApps/Shizuku-API/tree/master/rish"},
+    {"id": "outlook", "name": "Outlook", "setup": "https://myapplications.microsoft.com/"},
+    {"id": "drive", "name": "Google Drive", "setup": "https://myaccount.google.com/connections"},
+    {"id": "gmail", "name": "Gmail", "setup": "https://myaccount.google.com/connections"},
+    {"id": "calendar", "name": "Google Calendar", "setup": "https://myaccount.google.com/connections"},
+    {"id": "academic", "name": "Academic", "setup": "https://myaccount.google.com/"},
+    {"id": "github", "name": "GitHub", "setup": "https://github.com/settings/installations"},
+    {"id": "gcloud", "name": "Google Cloud", "setup": "https://console.cloud.google.com/"},
+    {"id": "openai", "name": "OpenAI", "setup": "https://platform.openai.com/api-keys"},
+    {"id": "firecrawl", "name": "Firecrawl", "setup": "https://www.firecrawl.dev/app"},
+    {"id": "rish", "name": "Rish", "setup": "https://github.com/RikkaApps/Shizuku-API/tree/master/rish"},
 )
 
 
 def get_app_statuses() -> list[dict[str, object]]:
+    configured_apps = local_status()
+    configured_apps["Rish"] = rish_ready()
     statuses: list[dict[str, object]] = []
     for item in APP_DEFS:
-        check = item["check"]
-        configured = bool(check()) if isinstance(check, Callable) else False
+        configured = configured_apps[item["name"]]
         statuses.append({
             "id": item["id"],
             "name": item["name"],
@@ -77,7 +69,7 @@ INDEX_HTML = r'''<!doctype html>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--panel:#151c31;--line:#2b3658;--text:#eef2ff;--muted:#aab4d0;--ok:#39d98a;--warn:#ffbd59;--blue:#6ea8fe}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#080c18,#101831);color:var(--text);font:16px/1.45 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:40px 18px}header{display:flex;gap:18px;align-items:end;justify-content:space-between;margin-bottom:24px}h1{margin:0;font-size:clamp(28px,5vw,46px)}p{color:var(--muted);margin:6px 0}.button{border:1px solid var(--line);background:#1b2645;color:var(--text);padding:10px 14px;border-radius:10px;cursor:pointer;font-weight:700}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.card{background:rgba(21,28,49,.92);border:1px solid var(--line);border-radius:16px;padding:18px;min-height:150px;display:flex;flex-direction:column;justify-content:space-between}.top{display:flex;align-items:center;justify-content:space-between;gap:8px}.name{font-size:19px;font-weight:800}.badge{font-size:12px;font-weight:800;padding:5px 9px;border-radius:999px}.configured{color:var(--ok);background:#123b2d}.setup_needed{color:var(--warn);background:#46351c}.setup{color:var(--blue);text-decoration:none;font-weight:700}footer{margin-top:24px;color:var(--muted);font-size:13px}.error{color:#ff7b7b}</style>
 </head>
-<body><main><header><div><h1>Connected Apps</h1><p>See what is configured on this device. Secret values are never shown.</p></div><button class="button" id="refresh">Refresh</button></header><section id="apps" class="grid" aria-live="polite"></section><footer id="summary">Checking local configuration…</footer></main>
+<body><main><header><div><h1>Connected Apps</h1><p>Local configuration only. Provider access has not been tested.</p></div><button class="button" id="refresh">Refresh</button></header><section id="apps" class="grid" aria-live="polite"></section><footer id="summary">Checking local configuration…</footer></main>
 <script>
 const root=document.getElementById('apps'), summary=document.getElementById('summary');
 function safeText(value){return document.createTextNode(String(value))}
@@ -121,6 +113,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    load_env_file()
+    if HOST != '127.0.0.1':
+        raise ValueError('Dashboard must bind to loopback')
     with ThreadingHTTPServer((HOST, PORT), Handler) as server:
         print(f"Connected Apps running at http://{HOST}:{PORT}", flush=True)
         server.serve_forever()

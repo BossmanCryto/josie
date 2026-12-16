@@ -1,21 +1,19 @@
 #!/data/data/com.termux/files/usr/bin/env python3
-"""
-Josie Core Local LLM Autonomous Intelligence Engine v2026.LLM
-Architecture: Physical + Digital = Human (P + D = H)
-Bridges local device telemetry with offline reasoning and autonomous self-optimization loops.
-"""
+"""Record a diagnostic observation in the local JOSIE ledger."""
 
 import os
 import subprocess
-import json
 import hashlib
+if __package__:
+    from .josie_ledger import read_state, save_state
+else:
+    from josie_ledger import read_state, save_state
 from pathlib import Path
 import datetime
 import shutil
 
 CORE_ROOT = Path.cwd()
 LEDGER_FILE = CORE_ROOT / "kernel_state.json"
-MODEL_DIR = CORE_ROOT / "models"
 
 def safe_run(cmd, timeout=3):
     try:
@@ -26,39 +24,27 @@ def safe_run(cmd, timeout=3):
 
 def get_device_telemetry():
     return {
-        "device_model": safe_run(["getprop", "ro.product.model"], timeout=2) or "SM-A176U",
+        "device_model": safe_run(["getprop", "ro.product.model"], timeout=2) or "Unknown",
         "android_version": safe_run(["getprop", "ro.build.version.release"], timeout=2) or "Unknown",
         "termux_packages": len(safe_run(["pkg", "list-installed"], timeout=4).splitlines()),
         "available_storage_mb": (lambda st: (st.f_bavail * st.f_frsize) // (1024 * 1024))(os.statvfs(str(CORE_ROOT)))
     }
 
 def local_llm_reasoning(telemetry, generation):
-    # Autonomous local reasoning simulation/execution layer for offline code self-improvement
-    directives = [
-        "Optimize package dependency caching to reduce I/O latency.",
-        "Refactor asynchronous shell command execution for zero-blocking throughput.",
-        "Verify Gboard configurations and ensure keyboard stability parameters remain intact.",
-        "Compress JSON ledger history to maintain high read/write efficiency."
-    ]
-    selected_directive = directives[generation % len(directives)]
+    # This offline helper selects a fixed rule. It never runs a language model.
+    low_space = telemetry.get("available_storage_mb", 0) < 1024
     return {
-        "engine": "JosieCore-LocalLLM-Nano",
-        "inference_mode": "offline_autonomous",
-        "reasoning_output": selected_directive,
-        "confidence": 0.98
+        "engine": "storage-rule",
+        "inference_mode": "rule_based",
+        "model_invoked": False,
+        "reasoning_output": ("Review available storage before installing packages."
+                             if low_space else "At least 1 GiB of space is available."),
     }
+
 
 def main():
     LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-
-    try:
-        state = json.loads(LEDGER_FILE.read_text(encoding='utf-8')) if LEDGER_FILE.exists() else {}
-    except Exception:
-        state = {}
-
-    state.setdefault("architecture", "Physical + Digital = Human (P+D=H)")
-    state.setdefault("generation", 1)
+    state = read_state(LEDGER_FILE)
     state.setdefault("llm_evolution_log", {})
 
     state["generation"] += 1
@@ -73,19 +59,19 @@ def main():
         "generation": state["generation"],
         "telemetry": telemetry,
         "reasoning": reasoning,
-        "status": "Local LLM Inference & Optimization Applied"
+        "status": "RULE_ONLY"
     }
 
-    LEDGER_FILE.write_text(json.dumps(state, indent=2), encoding='utf-8')
+    save_state(LEDGER_FILE, state)
 
     width = shutil.get_terminal_size(fallback=(80, 24)).columns
     print("=" * width)
-    print(" [JOSIE CORE] LOCAL LLM INTELLIGENCE ENGINE ($P+D=H) ".center(width, "="))
+    print(" [JOSIE CORE] LOCAL STORAGE RULE ($P+D=H) ".center(width, "="))
     print("=" * width)
-    print(f" Inference ID      : {inference_id}")
+    print(f" Record ID      : {inference_id}")
     print(f" Generation        : {state['generation']}")
     print(f" Device Model      : {telemetry['device_model']}")
-    print(f" Reasoning Directive: {reasoning['reasoning_output']}")
+    print(f" Storage observation: {reasoning['reasoning_output']}")
     print(f" Ledger Synchronized: {LEDGER_FILE}")
     print("=" * width)
 

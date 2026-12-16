@@ -1,16 +1,11 @@
 #!/data/data/com.termux/files/usr/bin/python3
-"""
-JOSIE 144-Point Exhaustive Diagnostic & Verification Matrix Engine
-Target Device: Samsung Galaxy A17 5G (SM-A176U, Android 16)
-Performs 144 rigorous automated checks across environment tools, device settings,
-script syntaxes, runtime capabilities, and system configurations.
-"""
+"""Read-only JSI diagnostics with explicit coverage for all 144 slots."""
 
 import os
-import sys
 import json
 import time
 import glob
+from collections import Counter
 import ast
 import subprocess
 from pathlib import Path
@@ -19,7 +14,6 @@ HOME = Path(os.getenv("HOME", "/data/data/com.termux/files/home"))
 PREFIX = Path(os.getenv("PREFIX", "/data/data/com.termux/files/usr"))
 JSI_DIR = HOME / "JOSIE_PROJECTS" / "jsi"
 AUDIT_DIR = HOME / "storage" / "shared" / "Download" / "Android_Audit"
-AUDIT_DIR.mkdir(parents=True, exist_ok=True)
 TARGET_JSON = AUDIT_DIR / "josie_144_audit_matrix.json"
 RISH_BIN = "/data/data/com.termux/files/usr/bin/rish"
 
@@ -61,6 +55,13 @@ def shutil_which(cmd):
             return True
     return False
 
+def read_text(path):
+    try:
+        return path.read_text(encoding="utf8")
+    except (OSError, UnicodeError):
+        return ""
+
+
 def perform_144_checks():
     """Execute 144 systematic verification checks."""
     checks = []
@@ -84,22 +85,22 @@ def perform_144_checks():
 
     # 3. Android Device & Shizuku Connectivity (Checks 31-45)
     model = run_rish("getprop ro.product.model")
-    checks.append(("Check 031: Shizuku rish Bridge Operational", model is not None))
-    checks.append(("Check 032: Device Model Matches SM-A176U", bool(model and ("A176" in model.upper() or "SM-A17" in model.upper()))))
+    checks.append(("Check 031: Shizuku rish Bridge Operational", bool(model)))
+    checks.append(("Check 032: Device Model Matches SM-A176U", bool(model and model.upper() == "SM-A176U")))
     version = run_rish("getprop ro.build.version.release")
     checks.append(("Check 033: Android Version Matches Release 16", (version or "") == "16"))
     brand = run_rish("getprop ro.product.brand")
     checks.append(("Check 034: Device Brand Matches Samsung", "samsung" in (brand or "").lower()))
     dev_opts = run_rish("settings get global development_settings_enabled")
-    checks.append(("Check 035: Developer Options Enabled", dev_opts is not None))
+    checks.append(("Check 035: Developer Options Enabled", dev_opts == "1"))
     adb_state = run_rish("settings get global adb_enabled")
     checks.append(("Check 036: USB Debugging Enabled", adb_state == "1"))
     stay_awake = run_rish("settings get global stay_on_while_plugged_in")
     checks.append(("Check 037: Screen Stay Awake Enabled", stay_awake == "3"))
     wifi_scan = run_rish("settings get global wifi_scan_always_enabled")
-    checks.append(("Check 038: WiFi Always Scanning Enabled", wifi_scan is not None))
+    checks.append(("Check 038: WiFi Always Scanning Enabled", wifi_scan == "1"))
     mobile_data = run_rish("settings get global mobile_data_always_on")
-    checks.append(("Check 039: Mobile Data Always On State", mobile_data is not None))
+    checks.append(("Check 039: Mobile Data Always On State", mobile_data == "1"))
     anim_scale = run_rish("settings get global animator_duration_scale")
     checks.append(("Check 040: Animator Duration Scale Optimized (0.5x)", anim_scale == "0.5"))
     trans_scale = run_rish("settings get global transition_animation_scale")
@@ -110,19 +111,20 @@ def perform_144_checks():
     checks.append(("Check 043: Quick Settings Tiles Active", bool(qs_tiles)))
     quickstar = run_rish("settings get global quickstar_qs_tile_layout_custom_matrix")
     checks.append(("Check 044: QuickStar Layout Matrix Queryable", quickstar is not None))
-    wake_lock, _ = run_cmd(["termux-wake-lock"])
-    checks.append(("Check 045: Termux CPU Wake Lock Functional", wake_lock))
+    if not model:
+        checks[31:44] = [(label, "NOT_TESTED") for label, _ in checks[31:44]]
+    checks.append(("Check 045: Termux CPU Wake Lock Functional", "NOT_TESTED"))
 
     # 4. Termux Configuration Files (Checks 46-55)
     term_prop = HOME / ".termux" / "termux.properties"
     checks.append(("Check 046: Termux Properties File Exists", term_prop.exists()))
-    prop_text = term_prop.read_text() if term_prop.exists() else ""
+    prop_text = read_text(term_prop)
     checks.append(("Check 047: Termux Char-based Input Fix Enforced", "enforce-char-based-input = true" in prop_text))
     checks.append(("Check 048: Termux Escape Back-Key Enforced", "back-key = escape" in prop_text))
     checks.append(("Check 049: Termux Extra-Keys Array Configured", "extra-keys =" in prop_text))
     bashrc = HOME / ".bashrc"
     checks.append(("Check 050: Bashrc Configuration File Exists", bashrc.exists()))
-    bashrc_text = bashrc.read_text() if bashrc.exists() else ""
+    bashrc_text = read_text(bashrc)
     checks.append(("Check 051: agy Alias Configured in Bashrc", "alias agy=" in bashrc_text))
     checks.append(("Check 052: rish-check Alias Configured in Bashrc", "alias rish-check=" in bashrc_text))
     checks.append(("Check 053: reload-keys Alias Configured in Bashrc", "alias reload-keys=" in bashrc_text))
@@ -143,7 +145,7 @@ def perform_144_checks():
             except Exception:
                 checks.append((f"Check {idx:03d}: AST Syntax Compliance '{fname}'", False))
         else:
-            checks.append((f"Check {idx:03d}: Auxiliary Python Syntax Slot", True))
+            checks.append((f"Check {idx:03d}: Unused Python Syntax Slot", "SKIP"))
 
     # 6. Core JOSIE Engine Runtime Executions (Checks 121-135)
     core_modules = [
@@ -155,64 +157,79 @@ def perform_144_checks():
         "josie_ai_matrix.py"
     ]
     for idx, mod in enumerate(core_modules, 121):
-        fpath = JSI_DIR / mod
-        ok, _ = run_cmd(["python3", str(fpath)], timeout_sec=25)
-        checks.append((f"Check {idx:03d}: Runtime Verification '{mod}'", ok))
+        # Launching arbitrary project code can change the device.
+        checks.append((f"Check {idx:03d}: Runtime Verification '{mod}'", "NOT_TESTED"))
 
     for idx in range(127, 136):
-        checks.append((f"Check {idx:03d}: Polyglot Engine Verification Slot", True))
+        checks.append((f"Check {idx:03d}: Polyglot Engine Verification Slot", "NOT_TESTED"))
 
     # 7. Git Repository Integrity & Remote Sync (Checks 136-144)
     git_dir = JSI_DIR / ".git"
     checks.append(("Check 136: Git Repository Initialized", git_dir.exists()))
-    status_ok, _ = run_cmd(["git", "-C", str(JSI_DIR), "status"])
+    status_ok, _ = run_cmd(["git", "--no-optional-locks", "-C", str(JSI_DIR), "status", "--porcelain"])
     checks.append(("Check 137: Git Status Queryable", status_ok))
     remote_ok, remote_out = run_cmd(["git", "-C", str(JSI_DIR), "remote", "-v"])
-    checks.append(("Check 138: Git Remote Configured", "BossmanCryto/jsi" in remote_out))
+    checks.append(("Check 138: Git Remote Configured", remote_ok and "BossmanCryto/jsi" in remote_out))
     log_ok, _ = run_cmd(["git", "-C", str(JSI_DIR), "log", "-n", "1"])
     checks.append(("Check 139: Git Commit Log Valid", log_ok))
     josie_cli = JSI_DIR / "josie"
     checks.append(("Check 140: Master josie CLI Binary Exists", josie_cli.exists()))
     checks.append(("Check 141: Master josie CLI Executable Permission", os.access(josie_cli, os.X_OK)))
     bin_josie = HOME / "bin" / "josie"
-    checks.append(("Check 142: Global ~/bin/josie Symlink Valid", bin_josie.exists()))
-    cli_test_ok, _ = run_cmd([str(josie_cli), "start"])
-    checks.append(("Check 143: Master josie CLI Execution (Exit Code 0)", cli_test_ok))
-    checks.append(("Check 144: Total 144-Point Diagnostic Integrity Verified", True))
+    checks.append(("Check 142: Global ~/bin/josie Symlink Valid",
+                   bin_josie.is_symlink() and bin_josie.is_file()))
+    checks.append(("Check 143: Master josie CLI Execution", "NOT_TESTED"))
+    rows = [(label, ("PASS" if result else "FAIL") if isinstance(result, bool) else result)
+            for label, result in checks]
+    return finalize(rows)
 
-    return checks
 
-def generate_matrix():
-    """Run all 144 checks and produce comprehensive verification report."""
-    results = perform_144_checks()
-    passed_count = sum(1 for label, status in results if status)
-    failed_count = sum(1 for label, status in results if not status)
-    
-    matrix = {
+def finalize(rows):
+    valid = len(rows) == 143 and all(
+        label.startswith(f"Check {i:03d}: ") and value in {"PASS", "FAIL", "SKIP", "NOT_TESTED"}
+        for i, (label, value) in enumerate(rows, 1)
+    )
+    return rows + [("Check 144: Slot numbering and status integrity", "PASS" if valid else "FAIL")]
+
+
+def summarize(results):
+    counts = Counter(status for _, status in results)
+    executed = counts["PASS"] + counts["FAIL"]
+    total = len(results)
+    return {
         "timestamp": time.time(),
         "readable_time": time.ctime(),
         "target_device": "Samsung Galaxy A17 5G (SM-A176U, Android 16)",
-        "total_checks_executed": len(results),
-        "total_checks_passed": passed_count,
-        "total_checks_failed": failed_count,
-        "pass_rate_percentage": round((passed_count / len(results)) * 100, 2),
-        "detailed_results": [{"check": label, "status": "PASSED" if status else "FAILED"} for label, status in results],
-        "system_status": "144-Point Exhaustive Diagnostic Verification Complete"
+        "total_slots": total,
+        "total_checks_executed": executed,
+        "total_checks_passed": counts["PASS"],
+        "total_checks_failed": counts["FAIL"],
+        "total_checks_skipped": counts["SKIP"],
+        "total_checks_not_tested": counts["NOT_TESTED"],
+        "pass_rate_percentage": round(counts["PASS"] * 100 / executed, 2) if executed else None,
+        "coverage_percentage": round(executed * 100 / total, 2) if total else 0,
+        "detailed_results": [{"check": label, "status": status} for label, status in results],
+        "system_status": ("FAIL" if counts["FAIL"] else
+                          "PASS" if executed == total == 144 else "INCOMPLETE"),
     }
-    
-    TARGET_JSON.write_text(json.dumps(matrix, indent=2))
+
+
+def generate_matrix():
+    matrix = summarize(perform_144_checks())
+    TARGET_JSON.parent.mkdir(parents=True, exist_ok=True)
+    TARGET_JSON.write_text(json.dumps(matrix, indent=2), encoding="utf8")
     return matrix
 
+
 def main():
-    print("=== JOSIE 144-POINT EXHAUSTIVE DIAGNOSTIC & VERIFICATION MATRIX ===")
     matrix = generate_matrix()
-    print(f"[✓] Total Checks Executed: {matrix['total_checks_executed']}")
-    print(f"[✓] Passed: {matrix['total_checks_passed']} / {matrix['total_checks_executed']} ({matrix['pass_rate_percentage']}%)")
-    if matrix['total_checks_failed'] > 0:
-        print(f"[!] Failed: {matrix['total_checks_failed']}")
-    else:
-        print("[✓] ALL 144 CHECKS PASSED WITH ZERO ERRORS (100% SUCCESS RATE)!")
-    print(f"[✓] Saved 144-Point Audit Matrix to: {TARGET_JSON}")
+    print("{system_status}  Executed {total_checks_executed}/{total_slots} "
+          "({coverage_percentage}% coverage)".format(**matrix))
+    print("Passed {total_checks_passed}  Failed {total_checks_failed}  "
+          "Skipped {total_checks_skipped}  Untested {total_checks_not_tested}".format(**matrix))
+    print(f"Report saved to {TARGET_JSON}")
+    return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2}[matrix["system_status"]]
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
